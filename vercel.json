@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/fiche-medicale",
+      "destination": "/index.html"
+    }
+  ]
+}
