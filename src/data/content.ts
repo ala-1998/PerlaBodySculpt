@@ -388,6 +388,7 @@ export const beforeAfterGallery: BeforeAfterItem[] = [
     afterImg: '/images/results/abdominoplasty-femme-after.jpg',
     fullCompositeImg: '/images/results/abdominoplasty-femme-composite.jpg',
     timeframe: 'Résultat à 6 mois post-opératoire',
+    surgeon: 'Dr. Taher Jamel'
   },
   {
     id: 'ba-abdominoplasty-homme',
