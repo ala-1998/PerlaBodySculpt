@@ -10,7 +10,8 @@ const steps = [
   'Intervention souhaitée',
   'Antécédents médicaux',
   'Antécédents chirurgicaux',
-  'Traitements et médicaments',
+  'Allergies', 
+  'Traitements et médicaments', 
   'Habitudes de vie',
   'Situation gynécologique',
   'Informations complémentaires',
@@ -27,91 +28,14 @@ const conditionOptions = [
   'Autre',
 ];
 
-const pdfSections: Array<{ title: string; fields: Array<[string, string]> }> = [
-  {
-    title: '1. Informations personnelles',
-    fields: [
-      ['fullName', 'Nom et prénom'],
-      ['birthDate', 'Date de naissance'],
-      ['age', 'Âge'],
-      ['country', 'Pays de résidence'],
-      ['whatsapp', 'Numéro WhatsApp'],
-      ['height', 'Taille (cm)'],
-      ['weight', 'Poids actuel (kg)'],
-      ['stableWeight', 'Poids stable'],
-      ['hasChildren', 'Avez-vous des enfants ?'],
-      ['childrenCount', 'Nombre d’enfants'],
-    ],
-  },
-  {
-    title: '2. Intervention souhaitée',
-    fields: [
-      ['procedure', 'Intervention souhaitée'],
-      ['hadProcedure', 'Avez-vous déjà subi cette intervention ?'],
-      ['desiredDate', 'Date souhaitée'],
-      ['consultedSurgeon', 'Avez-vous déjà consulté un chirurgien ?'],
-    ],
-  },
-  {
-    title: '3. Antécédents médicaux',
-    fields: [
-      ['medicalConditions', 'Maladies / antécédents'],
-      ['anemia', 'Anémie / manque de fer'],
-      ['clotting', 'Coagulation / phlébite / thrombose / embolie pulmonaire'],
-      ['medicalComplications', 'Complications médicales importantes'],
-      ['allergies', 'Allergies médicamenteuses ou autres'],
-      ['medicalDetails', 'Précisions sur les maladies, allergies et traitements'],
-    ],
-  },
-  {
-    title: '4. Antécédents chirurgicaux et anesthésiques',
-    fields: [
-      ['previousOperations', 'Interventions antérieures et dates'],
-      ['generalAnesthesia', 'Anesthésie générale'],
-      ['anesthesiaComplications', 'Complication liée à une anesthésie'],
-      ['healingProblems', 'Problèmes de cicatrisation'],
-      ['transfusion', 'Transfusion sanguine'],
-    ],
-  },
-  {
-    title: '5. Traitements et médicaments',
-    fields: [
-      ['currentMedication', 'Médicaments actuels'],
-      ['anticoagulants', 'Anticoagulants'],
-      ['hormonalContraceptives', 'Contraceptifs hormonaux'],
-      ['supplements', 'Vitamines / compléments / produits naturels'],
-      ['recentTreatment', 'Traitement médical récent'],
-      ['treatmentDetails', 'Noms, doses et durée des traitements'],
-    ],
-  },
-  {
-    title: '6. Habitudes de vie',
-    fields: [
-      ['smoking', 'Fumez-vous ?'],
-      ['cigarettesPerDay', 'Nombre de cigarettes par jour'],
-      ['vaping', 'Cigarette électronique / nicotine'],
-      ['alcohol', 'Consommation d’alcool'],
-      ['physicalActivity', 'Activité physique régulière'],
-    ],
-  },
-  {
-    title: '7. Situation gynécologique',
-    fields: [
-      ['pregnancy', 'Enceinte ou possibilité de grossesse'],
-      ['breastfeeding', 'Allaitez-vous ?'],
-      ['lastPeriod', 'Date des dernières règles'],
-      ['pregnancyPlan', 'Projet de grossesse prochainement'],
-    ],
-  },
-  {
-    title: '8. Informations complémentaires',
-    fields: [
-      ['weightChange', 'Perte / prise de poids importante récente'],
-      ['bariatricSurgery', 'Chirurgie bariatrique'],
-      ['familyClotting', 'Antécédents familiaux de thrombose / coagulation'],
-      ['additionalInformation', 'Autres informations pour le chirurgien ou l’anesthésiste'],
-    ],
-  },
+const allergyOptions = [
+  'Médicaments',
+  'Antibiotiques',
+  'Anesthésiques',
+  'Latex',
+  'Iode / produits de contraste',
+  'Aliments',
+  'Autres',
 ];
 
 const certification =
@@ -232,95 +156,528 @@ function ToggleList({
 async function createQuestionnairePdf(
   answers: Answers,
   conditions: string[],
+  allergies: string[],
   signatureData: string,
 ) {
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
   const pageSize: [number, number] = [595.28, 841.89];
-  const margin = 48;
-  let page = pdf.addPage(pageSize);
-  let cursor = 0;
-
-  const addPage = () => {
-    page = pdf.addPage(pageSize);
-    cursor = 48;
-  };
+  const margin = 40;
+  const contentWidth = pageSize[0] - margin * 2;
+  
+  // Colors from the design
+  const textColor = rgb(0.2, 0.18, 0.16); // Dark brown/grey
+  const accentColor = rgb(0.45, 0.33, 0.22); // Brown for headers
+  const borderColor = rgb(0.85, 0.8, 0.75); // Light beige border
+  const mutedFill = rgb(0.98, 0.96, 0.93); // Very light beige background
 
   const safeText = (text: string) =>
     text
       .replace(/[’‘]/g, "'")
       .replace(/[“”]/g, '"')
-      .replace(/[–—]/g, '-')
+      .replace(/…/g, '...')
       .replace(/[^\u0000-\u00FF€]/g, '?');
 
-  const drawWrapped = (text: string, size: number, font = regular, color = rgb(0.24, 0.18, 0.13)) => {
-    const words = safeText(text).split(/\s+/);
-    let line = '';
+  const wrapText = (text: string, maxWidth: number, font: typeof regular, size: number) => {
+    const words = safeText(text).split(/\s+/).filter(Boolean);
     const lines: string[] = [];
+
     for (const word of words) {
-      const candidate = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(candidate, size) > pageSize[0] - margin * 2 && line) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = candidate;
+      const currentLine = lines.length ? lines[lines.length - 1] : '';
+      const candidate = currentLine ? `${currentLine} ${word}` : word;
+      if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+        if (lines.length) lines[lines.length - 1] = candidate;
+        else lines.push(candidate);
+        continue;
       }
+
+      if (font.widthOfTextAtSize(word, size) <= maxWidth) {
+        lines.push(word);
+        continue;
+      }
+
+      let fragment = '';
+      for (const character of word) {
+        const nextFragment = fragment + character;
+        if (font.widthOfTextAtSize(nextFragment, size) > maxWidth && fragment) {
+          lines.push(fragment);
+          fragment = character;
+        } else {
+          fragment = nextFragment;
+        }
+      }
+      if (fragment) lines.push(fragment);
     }
-    if (line) lines.push(line);
-    const lineHeight = size * 1.45;
-    if (cursor + lines.length * lineHeight > pageSize[1] - margin) addPage();
-    for (const item of lines) {
-      page.drawText(item, {
-        x: margin,
-        y: pageSize[1] - cursor - size,
-        size,
-        font,
-        color,
-      });
-      cursor += lineHeight;
-    }
+    return lines;
   };
 
-  cursor = 44;
-  drawWrapped('PERLA BODY SCULPT', 11, bold, rgb(0.62, 0.48, 0.34));
-  cursor += 8;
-  drawWrapped('Fiche médicale préopératoire', 23, bold);
-  drawWrapped('Questionnaire confidentiel - à compléter par la patiente', 10, regular, rgb(0.45, 0.4, 0.35));
-  cursor += 15;
+  const drawTextAtTop = (
+    page: ReturnType<typeof pdf.addPage>,
+    text: string,
+    x: number,
+    top: number,
+    size: number,
+    font = regular,
+    color = textColor,
+  ) => {
+    page.drawText(safeText(text), {
+      x,
+      y: pageSize[1] - top - size,
+      size,
+      font,
+      color,
+    });
+  };
 
-  for (const section of pdfSections) {
-    cursor += 7;
-    drawWrapped(section.title, 13, bold, rgb(0.62, 0.48, 0.34));
-    for (const [key, label] of section.fields) {
-      const value = key === 'medicalConditions'
-        ? conditions.join(', ')
-        : key === 'childrenCount' && answers.hasChildren !== 'Oui'
-          ? ''
-          : key === 'cigarettesPerDay' && answers.smoking !== 'Oui'
-            ? ''
-            : answers[key];
-      drawWrapped(`${label} : ${value?.trim() || 'Non renseigné'}`, 10);
+  const drawCheckbox = (
+    page: ReturnType<typeof pdf.addPage>,
+    x: number,
+    top: number,
+    isChecked: boolean,
+    label: string,
+    size = 7.5,
+  ) => {
+    const boxSize = 9;
+    const boxY = pageSize[1] - top - boxSize;
+    page.drawRectangle({
+      x,
+      y: boxY,
+      width: boxSize,
+      height: boxSize,
+      borderColor,
+      borderWidth: 0.8,
+    });
+    if (isChecked) {
+      page.drawLine({
+        start: { x: x + 1.5, y: boxY + 1.5 },
+        end: { x: x + boxSize - 1.5, y: boxY + boxSize - 1.5 },
+        color: textColor,
+        thickness: 1,
+      });
+      page.drawLine({
+        start: { x: x + 1.5, y: boxY + boxSize - 1.5 },
+        end: { x: x + boxSize - 1.5, y: boxY + 1.5 },
+        color: textColor,
+        thickness: 1,
+      });
     }
-  }
+    drawTextAtTop(page, label, x + boxSize + 4, top + 1, size);
+    return boxSize + 4 + regular.widthOfTextAtSize(safeText(label), size);
+  };
 
+  type TableCheckbox = { label: string; isChecked: boolean };
+  type TableCell = {
+    text: string;
+    width: number;
+    align?: 'left' | 'center' | 'right';
+    isChecked?: boolean;
+    checkboxes?: TableCheckbox[];
+  };
+
+  const checkboxGroupWidth = (checkboxes: TableCheckbox[]) =>
+    checkboxes.reduce(
+      (width, checkbox) => width + 9 + 4 + regular.widthOfTextAtSize(safeText(checkbox.label), 7.5) + 10,
+      0,
+    );
+
+  const drawTableRow = (
+    page: ReturnType<typeof pdf.addPage>,
+    top: number,
+    cells: TableCell[],
+  ) => {
+    const fontSize = 7.5;
+    const lineHeight = 9;
+    const linesByCell = cells.map((cell) => {
+      const checkboxes = cell.checkboxes || (cell.isChecked !== undefined
+        ? [{ label: cell.text, isChecked: cell.isChecked }]
+        : []);
+      const reservedWidth = checkboxes.length ? checkboxGroupWidth(checkboxes) : 0;
+      const textWidth = cell.width - 12 - (cell.checkboxes && cell.text ? reservedWidth : 0);
+      return cell.text && cell.isChecked === undefined
+        ? wrapText(cell.text, Math.max(20, textWidth), regular, fontSize)
+        : [];
+    });
+    const rowHeight = Math.max(17, ...linesByCell.map((lines) => lines.length * lineHeight + 8));
+    const bottom = pageSize[1] - top - rowHeight;
+    
+    page.drawRectangle({
+      x: margin,
+      y: bottom,
+      width: cells.reduce((width, cell) => width + cell.width, 0),
+      height: rowHeight,
+      borderColor,
+      borderWidth: 0.7,
+    });
+
+    let x = margin;
+    cells.forEach((cell, index) => {
+      const checkboxes = cell.checkboxes || (cell.isChecked !== undefined
+        ? [{ label: cell.text, isChecked: cell.isChecked }]
+        : []);
+      const lines = linesByCell[index];
+      const textTop = top + Math.max(4, (rowHeight - lines.length * lineHeight) / 2);
+
+      if (cell.text && cell.isChecked === undefined) {
+        lines.forEach((line, lineIndex) => {
+          const lineWidth = regular.widthOfTextAtSize(line, fontSize);
+          const textX = cell.align === 'center'
+            ? x + (cell.width - lineWidth) / 2
+            : cell.align === 'right'
+              ? x + cell.width - lineWidth - 6
+              : x + 6;
+          drawTextAtTop(page, line, textX, textTop + lineIndex * lineHeight, fontSize);
+        });
+      }
+
+      if (checkboxes.length) {
+        const totalWidth = checkboxGroupWidth(checkboxes) - 10;
+        let checkboxX = cell.text && cell.checkboxes
+          ? x + cell.width - totalWidth - 5
+          : x + 6;
+        const checkboxTop = top + (rowHeight - 9) / 2;
+        checkboxes.forEach((checkbox) => {
+          checkboxX += drawCheckbox(page, checkboxX, checkboxTop, checkbox.isChecked, checkbox.label) + 6;
+        });
+      }
+
+      x += cell.width;
+      if (index < cells.length - 1) {
+        page.drawLine({
+          start: { x, y: bottom },
+          end: { x, y: bottom + rowHeight },
+          color: borderColor,
+          thickness: 0.7,
+        });
+      }
+    });
+    return rowHeight;
+  };
+
+  const drawTextBox = (
+    page: ReturnType<typeof pdf.addPage>,
+    top: number,
+    label: string,
+    value: string | undefined,
+    minimumHeight = 42,
+  ) => {
+    const size = 7.5;
+    const labelLines = wrapText(label, contentWidth - 14, bold, size);
+    const valueLines = value?.trim() ? wrapText(value.trim(), contentWidth - 14, regular, size) : [];
+    const height = Math.max(minimumHeight, 7 + labelLines.length * 8 + Math.max(1, valueLines.length) * 8 + 6);
+    page.drawRectangle({
+      x: margin,
+      y: pageSize[1] - top - height,
+      width: contentWidth,
+      height,
+      borderColor,
+      borderWidth: 0.7,
+    });
+    let lineTop = top + 4;
+    labelLines.forEach((line) => {
+      drawTextAtTop(page, line, margin + 7, lineTop, size, bold);
+      lineTop += 8;
+    });
+    valueLines.forEach((line) => {
+      drawTextAtTop(page, line, margin + 7, lineTop, size);
+      lineTop += 8;
+    });
+    return height;
+  };
+
+  const drawSectionHeading = (page: ReturnType<typeof pdf.addPage>, top: number, title: string) => {
+    page.drawRectangle({
+      x: margin,
+      y: pageSize[1] - top - 17,
+      width: contentWidth,
+      height: 17,
+      color: mutedFill,
+    });
+    drawTextAtTop(page, title, margin + 6, top + 2, 12, bold, accentColor);
+    page.drawLine({
+      start: { x: margin, y: pageSize[1] - top - 17 },
+      end: { x: margin + contentWidth, y: pageSize[1] - top - 17 },
+      color: borderColor,
+      thickness: 0.7,
+    });
+    return top + 17;
+  };
+
+  const yesNo = (name: string): TableCheckbox[] => [
+    { label: 'Oui', isChecked: answers[name] === 'Oui' },
+    { label: 'Non', isChecked: answers[name] === 'Non' },
+  ];
+
+  const drawChoiceRow = (
+    page: ReturnType<typeof pdf.addPage>,
+    top: number,
+    question: string,
+    answerName: string,
+    twoColumn = false,
+  ) => {
+    const checkboxes = yesNo(answerName);
+    return twoColumn
+      ? drawTableRow(page, top, [
+          { text: question, width: contentWidth - 135 },
+          { text: '', width: 135, checkboxes },
+        ])
+      : drawTableRow(page, top, [{ text: question, width: contentWidth, checkboxes }]);
+  };
+
+  const drawCheckboxGrid = (
+    page: ReturnType<typeof pdf.addPage>,
+    top: number,
+    items: string[],
+    selected: string[],
+    columns: number,
+  ) => {
+    const columnWidth = contentWidth / columns;
+    const rowHeight = 14;
+    items.forEach((item, index) => {
+      const column = index % columns;
+      const row = Math.floor(index / columns);
+      const isOther = item === 'Autre' || item === 'Autres';
+      const checked = selected.includes(item) || (isOther && selected.some((value) => value.startsWith('Autres :') || value.startsWith('Autre :')));
+      drawCheckbox(page, margin + column * columnWidth, top + row * rowHeight, checked, item);
+    });
+    return Math.ceil(items.length / columns) * rowHeight;
+  };
+
+  const pages = [pdf.addPage(pageSize), pdf.addPage(pageSize)];
+  let page = pages[0];
+  let cursor = 38;
+
+  // Add the Logo
+  const logoBytes = await fetch('/perla-logo-full.png').then(res => res.arrayBuffer());
+  const logoImage = await pdf.embedPng(logoBytes);
+  
+  // Draw Logo at top left
+  page.drawImage(logoImage, {
+    x: margin,
+    y: pageSize[1] - cursor - 40, // Adjust Y to fit
+    width: 60,
+    height: 60,
+  });
+
+  // Draw Main Title next to the logo (centered relative to the remaining space)
+  const titleText = 'FICHE DE RENSEIGNEMENTS';
+  const subtitleText = 'MÉDICAUX – PRÉOPÉRATOIRES';
+  
+  const titleWidth = bold.widthOfTextAtSize(titleText, 14);
+  const subtitleWidth = bold.widthOfTextAtSize(subtitleText, 14);
+  const centerX = margin + 60 + (contentWidth - 60 - titleWidth) / 2; // Center in remaining space
+
+  drawTextAtTop(page, titleText, centerX, cursor + 10, 14, bold, accentColor);
+  drawTextAtTop(page, subtitleText, centerX + (titleWidth - subtitleWidth)/2, cursor + 28, 14, bold, accentColor);
+  
+  cursor += 55; // Move below the logo and title
+
+  drawTextAtTop(
+    page,
+    "Chère Madame, merci de répondre avec précision afin de permettre à l'équipe médicale d'étudier votre dossier.",
+    margin,
+    cursor,
+    9,
+    italic,
+    textColor
+  );
+  cursor += 20;
+
+  cursor = drawSectionHeading(page, cursor, '1. INFORMATIONS PERSONNELLES');
+  const personalRows: TableCell[][] = [
+    [
+      { text: `Nom et prénom : ${answers.fullName || ''}`, width: contentWidth / 2 },
+      { text: `Date de naissance : ${answers.birthDate || ''}`, width: contentWidth / 2 },
+    ],
+    [
+      { text: `Âge : ${answers.age || ''}`, width: contentWidth / 2 },
+      { text: `Pays de résidence : ${answers.country || ''}`, width: contentWidth / 2 },
+    ],
+    [
+      { text: `Numéro WhatsApp : ${answers.whatsapp || ''}`, width: contentWidth / 2 },
+      { text: `Taille : ${answers.height ? `${answers.height} cm` : ''}`, width: contentWidth / 2 },
+    ],
+    [
+      { text: `Poids actuel : ${answers.weight ? `${answers.weight} kg` : ''}`, width: contentWidth / 2 },
+      { text: 'Poids stable ?', width: contentWidth / 2, checkboxes: yesNo('stableWeight') },
+    ],
+    [
+      { text: 'Avez-vous des enfants ?', width: contentWidth / 2, checkboxes: yesNo('hasChildren') },
+      {
+        text: `Si oui, combien ? ${answers.hasChildren === 'Oui' ? answers.childrenCount || '' : ''}`,
+        width: contentWidth / 2,
+      },
+    ],
+  ];
+  personalRows.forEach((row) => {
+    cursor += drawTableRow(page, cursor, row);
+  });
+  cursor += 8;
+
+  cursor = drawSectionHeading(page, cursor, '2. INTERVENTION SOUHAITÉE');
+  cursor += drawTableRow(page, cursor, [{
+    text: `Intervention souhaitée : ${answers.procedure || ''}`,
+    width: contentWidth,
+  }]);
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà subi cette intervention ?', 'hadProcedure');
+  cursor += drawTableRow(page, cursor, [{
+    text: `Date souhaitée pour l'intervention : ${answers.desiredDate || ''}`,
+    width: contentWidth,
+  }]);
+  cursor += drawChoiceRow(
+    page,
+    cursor,
+    'Avez-vous déjà consulté un chirurgien pour cette intervention ?',
+    'consultedSurgeon',
+  );
+  cursor += 8;
+
+  cursor = drawSectionHeading(page, cursor, '3. ANTÉCÉDENTS MÉDICAUX');
+  drawTextAtTop(
+    page,
+    "Souffrez-vous actuellement ou avez-vous déjà souffert de l'une des maladies suivantes ?",
+    margin,
+    cursor,
+    8,
+  );
+  cursor += 13;
+  cursor += drawCheckboxGrid(
+    page,
+    cursor,
+    conditionOptions,
+    conditions,
+    3,
+  );
+  cursor += 2;
+  cursor += drawChoiceRow(page, cursor, "Souffrez-vous d'anémie ou d'un manque de fer ?", 'anemia', true);
+  cursor += drawChoiceRow(page, cursor, 'Antécédents de coagulation, phlébite, thrombose ou embolie pulmonaire ?', 'clotting', true);
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà eu des complications médicales importantes ?', 'medicalComplications', true);
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous des allergies médicamenteuses ou autres ?', 'hasAllergies', true);
+  cursor += 4;
+  cursor += drawTextBox(
+    page,
+    cursor,
+    'Si oui, précisez les maladies, allergies et traitements :',
+    answers.medicalDetails,
+    30,
+  );
+  cursor += 8;
+
+  cursor = drawSectionHeading(page, cursor, '4. ANTÉCÉDENTS CHIRURGICAUX ET ANESTHÉSIQUES');
+  cursor += drawTextBox(
+    page,
+    cursor,
+    'Interventions chirurgicales antérieures (lesquelles et dates) :',
+    answers.previousOperations,
+    30,
+  );
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà été opérée sous anesthésie générale ?', 'generalAnesthesia');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous présenté une complication pendant ou après une anesthésie ?', 'anesthesiaComplications');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà eu des problèmes de cicatrisation ?', 'healingProblems');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà reçu une transfusion sanguine ?', 'transfusion');
+
+  page = pages[1];
+  cursor = 40;
+  cursor = drawSectionHeading(page, cursor, '5. ALLERGIES');
+  cursor += drawChoiceRow(page, cursor, 'Présentez-vous des allergies ?', 'hasAllergies');
+  drawTextAtTop(page, 'Si oui, à quoi êtes-vous allergique ?', margin, cursor + 2, 8, bold);
+  cursor += 14;
+  cursor += drawCheckboxGrid(page, cursor, allergyOptions, allergies, 2);
+  const otherAllergy = allergies.find((value) => value.startsWith('Autres :') || value.startsWith('Autre :'));
+  if (otherAllergy) {
+    cursor += drawTextBox(
+      page,
+      cursor,
+      "Précisez l'autre allergie :",
+      otherAllergy.replace(/^Autres? :\s*/, ''),
+      30,
+    );
+  }
+  cursor += drawChoiceRow(
+    page,
+    cursor,
+    'Avez-vous déjà présenté une réaction allergique grave (œdème, difficulté respiratoire, choc anaphylactique) ?',
+    'severeAllergicReaction',
+  );
+  cursor += drawTextBox(page, cursor, 'Quel type de réaction avez-vous présenté ?', answers.allergicReactionType, 30);
   cursor += 7;
-  drawWrapped('9. Confirmation', 13, bold, rgb(0.62, 0.48, 0.34));
-  drawWrapped(certification, 10);
-  drawWrapped(`Date : ${answers.confirmationDate || 'Non renseignée'}`, 10);
-  drawWrapped(`Nom et prénom : ${answers.confirmationName || answers.fullName || 'Non renseigné'}`, 10);
-  if (cursor + 130 > pageSize[1] - margin) addPage();
-  drawWrapped('Signature de la patiente :', 10, bold);
+
+  cursor = drawSectionHeading(page, cursor, '6. TRAITEMENTS ET MÉDICAMENTS');
+  cursor += drawChoiceRow(page, cursor, 'Prenez-vous actuellement des médicaments ?', 'currentMedication');
+  cursor += drawChoiceRow(page, cursor, 'Prenez-vous des anticoagulants ?', 'anticoagulants');
+  cursor += drawChoiceRow(page, cursor, 'Prenez-vous des contraceptifs hormonaux ?', 'hormonalContraceptives');
+  cursor += drawChoiceRow(page, cursor, 'Prenez-vous des vitamines, compléments ou produits naturels ?', 'supplements');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous récemment suivi un traitement médical ?', 'recentTreatment');
+  cursor += drawTextBox(page, cursor, 'Précisez les noms, doses et durée des traitements :', answers.treatmentDetails, 30);
+  cursor += 7;
+
+  cursor = drawSectionHeading(page, cursor, '7. HABITUDES DE VIE');
+  cursor += drawChoiceRow(
+    page,
+    cursor,
+    `Fumez-vous ?${answers.smoking === 'Oui' ? ` Si oui, combien de cigarettes par jour ? ${answers.cigarettesPerDay || ''}` : ''}`,
+    'smoking',
+  );
+  cursor += drawChoiceRow(page, cursor, 'Utilisez-vous une cigarette électronique ou de la nicotine ?', 'vaping');
+  cursor += drawChoiceRow(page, cursor, "Consommez-vous de l'alcool ?", 'alcohol');
+  cursor += drawChoiceRow(page, cursor, 'Pratiquez-vous une activité physique régulière ?', 'physicalActivity');
+  cursor += 7;
+
+  cursor = drawSectionHeading(page, cursor, '8. SITUATION GYNÉCOLOGIQUE');
+  cursor += drawChoiceRow(page, cursor, 'Êtes-vous enceinte ou pensez-vous pouvoir l’être ?', 'pregnancy');
+  cursor += drawChoiceRow(page, cursor, 'Allaitez-vous actuellement ?', 'breastfeeding');
+  cursor += drawTableRow(page, cursor, [{
+    text: `Date de vos dernières règles : ${answers.lastPeriod || ''}`,
+    width: contentWidth,
+  }]);
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous un projet de grossesse prochainement ?', 'pregnancyPlan');
+  cursor += 7;
+
+  cursor = drawSectionHeading(page, cursor, '9. INFORMATIONS COMPLÉMENTAIRES');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous récemment perdu ou pris beaucoup de poids ?', 'weightChange');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà subi une chirurgie bariatrique ?', 'bariatricSurgery');
+  cursor += drawChoiceRow(page, cursor, 'Antécédents familiaux de thrombose ou de problèmes de coagulation ?', 'familyClotting');
+  cursor += drawTextBox(
+    page,
+    cursor,
+    "Autres informations à communiquer au chirurgien ou à l'anesthésiste :",
+    answers.additionalInformation,
+    30,
+  );
+  cursor += 7;
+
+  cursor = drawSectionHeading(page, cursor, '10. CONFIRMATION');
+  const certificationLines = wrapText(certification, contentWidth - 12, regular, 8);
+  certificationLines.forEach((line, index) => {
+    drawTextAtTop(page, line, margin + 2, cursor + index * 10, 8);
+  });
+  cursor += certificationLines.length * 10 + 5;
+  cursor += drawTableRow(page, cursor, [
+    { text: `Date : ${answers.confirmationDate || ''}`, width: contentWidth / 2 },
+    { text: `Nom et prénom : ${answers.confirmationName || answers.fullName || ''}`, width: contentWidth / 2 },
+  ]);
+  cursor += 5;
+  drawTextAtTop(page, 'Signature de la patiente :', margin, cursor, 8, bold);
+  cursor += 12;
   const signature = await pdf.embedPng(signatureData);
+  const signatureHeight = 48;
   page.drawImage(signature, {
     x: margin,
-    y: pageSize[1] - cursor - 92,
-    width: 210,
-    height: 84,
+    y: pageSize[1] - cursor - signatureHeight,
+    width: 145,
+    height: signatureHeight,
   });
-  cursor += 102;
-  cursor += 8;
-  drawWrapped(disclaimer, 9, regular, rgb(0.42, 0.36, 0.29));
+  page.drawLine({
+    start: { x: margin, y: margin + 17 },
+    end: { x: margin + contentWidth, y: margin + 17 },
+    color: borderColor,
+    thickness: 0.7,
+  });
+  const footer = wrapText(`Important : ${disclaimer}`, contentWidth, regular, 7);
+  footer.forEach((line, index) => {
+    drawTextAtTop(page, line, margin, pageSize[1] - margin - 14 + index * 9, 7);
+  });
 
   return pdf.save();
 }
@@ -333,6 +690,8 @@ export function MedicalFormPage() {
     confirmationDate: todayLocal,
   }));
   const [conditions, setConditions] = useState<string[]>([]);
+  const [allergies, setAllergies] = useState<string[]>([]);
+  const [otherAllergy, setOtherAllergy] = useState('');
   const [signatureDrawn, setSignatureDrawn] = useState(false);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -362,6 +721,14 @@ export function MedicalFormPage() {
       current.includes(condition)
         ? current.filter((item) => item !== condition)
         : [...current, condition],
+    );
+  };
+
+  const toggleAllergy = (allergy: string) => {
+    setAllergies((current) =>
+      current.includes(allergy)
+        ? current.filter((item) => item !== allergy)
+        : [...current, allergy],
     );
   };
 
@@ -422,7 +789,13 @@ export function MedicalFormPage() {
     setSubmitting(true);
     setNotice('');
     try {
-      const pdfBytes = await createQuestionnairePdf(answers, conditions, canvas.toDataURL('image/png'));
+      const finalAllergies = [...allergies];
+      if (answers.hasAllergies === 'Oui' && allergies.includes('Autres') && otherAllergy.trim()) {
+        const index = finalAllergies.indexOf('Autres');
+        finalAllergies[index] = `Autres : ${otherAllergy.trim()}`;
+      }
+
+      const pdfBytes = await createQuestionnairePdf(answers, conditions, finalAllergies, canvas.toDataURL('image/png'));
       const blob = new Blob([new Uint8Array(pdfBytes).buffer], { type: 'application/pdf' });
       const safeName = (answers.fullName || 'patiente')
         .normalize('NFD')
@@ -571,8 +944,7 @@ export function MedicalFormPage() {
               <YesNo label="Anémie / manque de fer ?" name="anemia" value={answers.anemia || ''} onChange={updateChoice} />
               <YesNo label="Coagulation, phlébite, thrombose ou embolie pulmonaire ?" name="clotting" value={answers.clotting || ''} onChange={updateChoice} />
               <YesNo label="Complications médicales importantes ?" name="medicalComplications" value={answers.medicalComplications || ''} onChange={updateChoice} />
-              <YesNo label="Allergies médicamenteuses ou autres ?" name="allergies" value={answers.allergies || ''} onChange={updateChoice} />
-              <TextAreaField label="Si oui, précisez les maladies, allergies et traitements" name="medicalDetails" value={answers.medicalDetails || ''} onChange={updateAnswer} />
+              <TextAreaField label="Précisions sur les maladies et traitements" name="medicalDetails" value={answers.medicalDetails || ''} onChange={updateAnswer} />
             </div>
           )}
 
@@ -586,7 +958,51 @@ export function MedicalFormPage() {
             </div>
           )}
 
-          {step === 4 && (
+          {step === 4 && ( 
+            <div className="medical-fields-grid">
+              <YesNo 
+                label="Présentez-vous des allergies ?" 
+                name="hasAllergies" 
+                value={answers.hasAllergies || ''} 
+                onChange={updateChoice} 
+              />
+
+              {answers.hasAllergies === 'Oui' && (
+                <>
+                  <fieldset className="medical-field medical-field-wide">
+                    <legend>Si oui, à quoi êtes-vous allergique ? (cochez les éléments concernés)</legend>
+                    <ToggleList options={allergyOptions} selected={allergies} onToggle={toggleAllergy} />
+                  </fieldset>
+                  
+                  {allergies.includes('Autres') && (
+                    <Field 
+                      label="Précisez l'autre allergie" 
+                      name="otherAllergy" 
+                      value={otherAllergy} 
+                      onChange={(e) => setOtherAllergy(e.target.value)} 
+                      placeholder="Saisissez votre allergie"
+                    />
+                  )}
+
+                  <YesNo 
+                    label="Avez-vous déjà présenté une réaction allergique grave (œdème, difficulté respiratoire, choc anaphylactique) ?" 
+                    name="severeAllergicReaction" 
+                    value={answers.severeAllergicReaction || ''} 
+                    onChange={updateChoice} 
+                  />
+
+                  <TextAreaField 
+                    label="Quel type de réaction avez-vous présenté ?" 
+                    name="allergicReactionType" 
+                    value={answers.allergicReactionType || ''} 
+                    onChange={updateAnswer} 
+                  />
+                </>
+              )}
+            </div>
+          )}
+
+          {step === 5 && ( 
             <div className="medical-fields-grid">
               <YesNo label="Prenez-vous actuellement des médicaments ?" name="currentMedication" value={answers.currentMedication || ''} onChange={updateChoice} />
               <YesNo label="Prenez-vous des anticoagulants ?" name="anticoagulants" value={answers.anticoagulants || ''} onChange={updateChoice} />
@@ -597,7 +1013,7 @@ export function MedicalFormPage() {
             </div>
           )}
 
-          {step === 5 && (
+          {step === 6 && (
             <div className="medical-fields-grid">
               <YesNo label="Fumez-vous ?" name="smoking" value={answers.smoking || ''} onChange={updateChoice} />
               {answers.smoking === 'Oui' && (
@@ -609,7 +1025,7 @@ export function MedicalFormPage() {
             </div>
           )}
 
-          {step === 6 && (
+          {step === 7 && (
             <div className="medical-fields-grid">
               <YesNo label="Êtes-vous enceinte ou existe-t-il une possibilité de grossesse ?" name="pregnancy" value={answers.pregnancy || ''} onChange={updateChoice} />
               <YesNo label="Allaitez-vous ?" name="breastfeeding" value={answers.breastfeeding || ''} onChange={updateChoice} />
@@ -618,7 +1034,7 @@ export function MedicalFormPage() {
             </div>
           )}
 
-          {step === 7 && (
+          {step === 8 && (
             <div className="medical-fields-grid">
               <YesNo label="Perte ou prise de poids importante récente ?" name="weightChange" value={answers.weightChange || ''} onChange={updateChoice} />
               <YesNo label="Avez-vous eu une chirurgie bariatrique ?" name="bariatricSurgery" value={answers.bariatricSurgery || ''} onChange={updateChoice} />
@@ -627,7 +1043,7 @@ export function MedicalFormPage() {
             </div>
           )}
 
-          {step === 8 && (
+          {step === 9 && (
             <div className="medical-confirmation">
               <div className="medical-certification">
                 <span className="medical-certification-label">Certification et autorisation</span>
