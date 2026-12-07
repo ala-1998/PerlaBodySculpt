@@ -38,6 +38,12 @@ const allergyOptions = [
   'Autres',
 ];
 
+const accouchementOptions = [
+  'Voie basse',
+  'Césarienne',
+  'Les deux',
+];
+
 const certification =
   "Je certifie que les informations communiquées sont exactes et complètes, à ma connaissance. J'autorise Perla Body Sculpt à transmettre ces renseignements à l'équipe médicale concernée pour l'étude de mon dossier et la préparation de ma prise en charge.";
 
@@ -157,6 +163,7 @@ async function createQuestionnairePdf(
   answers: Answers,
   conditions: string[],
   allergies: string[],
+  accouchements: string[],
   signatureData: string,
 ) {
   const pdf = await PDFDocument.create();
@@ -167,11 +174,10 @@ async function createQuestionnairePdf(
   const margin = 40;
   const contentWidth = pageSize[0] - margin * 2;
   
-  // Colors from the design
-  const textColor = rgb(0.2, 0.18, 0.16); // Dark brown/grey
-  const accentColor = rgb(0.45, 0.33, 0.22); // Brown for headers
-  const borderColor = rgb(0.85, 0.8, 0.75); // Light beige border
-  const mutedFill = rgb(0.98, 0.96, 0.93); // Very light beige background
+  const textColor = rgb(0.2, 0.18, 0.16);
+  const accentColor = rgb(0.45, 0.33, 0.22);
+  const borderColor = rgb(0.85, 0.8, 0.75);
+  const mutedFill = rgb(0.98, 0.96, 0.93);
 
   const safeText = (text: string) =>
     text
@@ -448,30 +454,25 @@ async function createQuestionnairePdf(
   let page = pages[0];
   let cursor = 38;
 
-  // Add the Logo
+  // Logo
   const logoBytes = await fetch('/perla-logo-full.png').then(res => res.arrayBuffer());
   const logoImage = await pdf.embedPng(logoBytes);
-  
-  // Draw Logo at top left
   page.drawImage(logoImage, {
     x: margin,
-    y: pageSize[1] - cursor - 40, // Adjust Y to fit
+    y: pageSize[1] - cursor - 40,
     width: 60,
     height: 60,
   });
 
-  // Draw Main Title next to the logo (centered relative to the remaining space)
   const titleText = 'FICHE DE RENSEIGNEMENTS';
   const subtitleText = 'MÉDICAUX – PRÉOPÉRATOIRES';
-  
   const titleWidth = bold.widthOfTextAtSize(titleText, 14);
   const subtitleWidth = bold.widthOfTextAtSize(subtitleText, 14);
-  const centerX = margin + 60 + (contentWidth - 60 - titleWidth) / 2; // Center in remaining space
+  const centerX = margin + 60 + (contentWidth - 60 - titleWidth) / 2;
 
   drawTextAtTop(page, titleText, centerX, cursor + 10, 14, bold, accentColor);
   drawTextAtTop(page, subtitleText, centerX + (titleWidth - subtitleWidth)/2, cursor + 28, 14, bold, accentColor);
-  
-  cursor += 55; // Move below the logo and title
+  cursor += 55;
 
   drawTextAtTop(
     page,
@@ -485,6 +486,8 @@ async function createQuestionnairePdf(
   cursor += 20;
 
   cursor = drawSectionHeading(page, cursor, '1. INFORMATIONS PERSONNELLES');
+  
+  // N7awlou "Avez-vous des enfants ?" mel houni
   const personalRows: TableCell[][] = [
     [
       { text: `Nom et prénom : ${answers.fullName || ''}`, width: contentWidth / 2 },
@@ -501,13 +504,6 @@ async function createQuestionnairePdf(
     [
       { text: `Poids actuel : ${answers.weight ? `${answers.weight} kg` : ''}`, width: contentWidth / 2 },
       { text: 'Poids stable ?', width: contentWidth / 2, checkboxes: yesNo('stableWeight') },
-    ],
-    [
-      { text: 'Avez-vous des enfants ?', width: contentWidth / 2, checkboxes: yesNo('hasChildren') },
-      {
-        text: `Si oui, combien ? ${answers.hasChildren === 'Oui' ? answers.childrenCount || '' : ''}`,
-        width: contentWidth / 2,
-      },
     ],
   ];
   personalRows.forEach((row) => {
@@ -624,7 +620,31 @@ async function createQuestionnairePdf(
   cursor += drawChoiceRow(page, cursor, 'Pratiquez-vous une activité physique régulière ?', 'physicalActivity');
   cursor += 7;
 
+  // SITUATION GYNECOLOGIQUE - Zidna el questions jdidin houni
   cursor = drawSectionHeading(page, cursor, '8. SITUATION GYNÉCOLOGIQUE');
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous des enfants ?', 'hasChildren'); // Houni mchet
+  if (answers.hasChildren === 'Oui') {
+    cursor += drawTableRow(page, cursor, [{
+      text: `Si oui, combien ? ${answers.childrenCount || ''}`,
+      width: contentWidth,
+    }]);
+    
+    drawTextAtTop(page, 'Antécédents obstétricaux (cocher les éléments concernés) :', margin, cursor + 2, 8, bold);
+    cursor += 14;
+    cursor += drawCheckboxGrid(page, cursor, accouchementOptions, accouchements, 3);
+    
+    cursor += drawTableRow(page, cursor, [{
+      text: `Si vous avez eu une ou plusieurs césariennes, combien ? ${answers.cesarienneCount || ''}`,
+      width: contentWidth,
+    }]);
+  }
+  
+  cursor += drawChoiceRow(page, cursor, 'Avez-vous déjà subi une transfusion sanguine ?', 'transfusionGyneco'); // Jdida
+  cursor += drawChoiceRow(page, cursor, "Avez-vous déjà présenté des complications lors d'une grossesse ou d'un accouchement ?", 'complicationsGrossesse');
+  if (answers.complicationsGrossesse === 'Oui') {
+    cursor += drawTextBox(page, cursor, 'Si oui, lesquelles ?', answers.complicationsGrossesseDetails, 30);
+  }
+
   cursor += drawChoiceRow(page, cursor, 'Êtes-vous enceinte ou pensez-vous pouvoir l’être ?', 'pregnancy');
   cursor += drawChoiceRow(page, cursor, 'Allaitez-vous actuellement ?', 'breastfeeding');
   cursor += drawTableRow(page, cursor, [{
@@ -691,6 +711,7 @@ export function MedicalFormPage() {
   }));
   const [conditions, setConditions] = useState<string[]>([]);
   const [allergies, setAllergies] = useState<string[]>([]);
+  const [accouchements, setAccouchements] = useState<string[]>([]); // State jdid
   const [otherAllergy, setOtherAllergy] = useState('');
   const [signatureDrawn, setSignatureDrawn] = useState(false);
   const [consent, setConsent] = useState(false);
@@ -729,6 +750,14 @@ export function MedicalFormPage() {
       current.includes(allergy)
         ? current.filter((item) => item !== allergy)
         : [...current, allergy],
+    );
+  };
+
+  const toggleAccouchement = (accouchement: string) => {
+    setAccouchements((current) =>
+      current.includes(accouchement)
+        ? current.filter((item) => item !== accouchement)
+        : [...current, accouchement],
     );
   };
 
@@ -795,7 +824,13 @@ export function MedicalFormPage() {
         finalAllergies[index] = `Autres : ${otherAllergy.trim()}`;
       }
 
-      const pdfBytes = await createQuestionnairePdf(answers, conditions, finalAllergies, canvas.toDataURL('image/png'));
+      const pdfBytes = await createQuestionnairePdf(
+        answers, 
+        conditions, 
+        finalAllergies, 
+        accouchements, // Pass the new state
+        canvas.toDataURL('image/png')
+      );
       const blob = new Blob([new Uint8Array(pdfBytes).buffer], { type: 'application/pdf' });
       const safeName = (answers.fullName || 'patiente')
         .normalize('NFD')
@@ -919,10 +954,6 @@ export function MedicalFormPage() {
               <Field label="Taille (cm)" name="height" type="number" value={answers.height || ''} onChange={updateAnswer} />
               <Field label="Poids actuel (kg)" name="weight" type="number" value={answers.weight || ''} onChange={updateAnswer} />
               <YesNo label="Votre poids est-il stable ?" name="stableWeight" value={answers.stableWeight || ''} onChange={updateChoice} />
-              <YesNo label="Avez-vous des enfants ?" name="hasChildren" value={answers.hasChildren || ''} onChange={updateChoice} />
-              {answers.hasChildren === 'Oui' && (
-                <Field label="Si oui, combien ?" name="childrenCount" type="number" value={answers.childrenCount || ''} onChange={updateAnswer} />
-              )}
             </div>
           )}
 
@@ -1027,6 +1058,37 @@ export function MedicalFormPage() {
 
           {step === 7 && (
             <div className="medical-fields-grid">
+              
+              {/* Houni baddalna el tartib w zidna el questions jdidin */}
+              <YesNo label="Avez-vous des enfants ?" name="hasChildren" value={answers.hasChildren || ''} onChange={updateChoice} />
+              
+              {answers.hasChildren === 'Oui' && (
+                <>
+                  <Field label="Si oui, combien ?" name="childrenCount" type="number" value={answers.childrenCount || ''} onChange={updateAnswer} />
+                  
+                  <fieldset className="medical-field medical-field-wide">
+                    <legend>Antécédents obstétricaux : Avez-vous accouché par voie basse ou par césarienne ?</legend>
+                    <ToggleList options={accouchementOptions} selected={accouchements} onToggle={toggleAccouchement} />
+                  </fieldset>
+
+                  {accouchements.includes('Césarienne') && (
+                    <Field label="Si vous avez eu une ou plusieurs césariennes, combien ?" name="cesarienneCount" type="number" value={answers.cesarienneCount || ''} onChange={updateAnswer} />
+                  )}
+
+                  <YesNo 
+                    label="Avez-vous déjà présenté des complications lors d'une grossesse ou d'un accouchement ?" 
+                    name="complicationsGrossesse" 
+                    value={answers.complicationsGrossesse || ''} 
+                    onChange={updateChoice} 
+                  />
+                  {answers.complicationsGrossesse === 'Oui' && (
+                    <Field label="Si oui, lesquelles ?" name="complicationsGrossesseDetails" value={answers.complicationsGrossesseDetails || ''} onChange={updateAnswer} />
+                  )}
+                </>
+              )}
+              
+              <YesNo label="Avez-vous déjà subi une transfusion sanguine ?" name="transfusionGyneco" value={answers.transfusionGyneco || ''} onChange={updateChoice} />
+              
               <YesNo label="Êtes-vous enceinte ou existe-t-il une possibilité de grossesse ?" name="pregnancy" value={answers.pregnancy || ''} onChange={updateChoice} />
               <YesNo label="Allaitez-vous ?" name="breastfeeding" value={answers.breastfeeding || ''} onChange={updateChoice} />
               <Field label="Date des dernières règles" name="lastPeriod" type="date" value={answers.lastPeriod || ''} onChange={updateAnswer} />
